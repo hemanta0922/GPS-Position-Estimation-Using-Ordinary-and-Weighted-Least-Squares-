@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>GPS Position Estimation: OLS vs WLS Simulator</title>
+<meta name="claude:search" content="Interactive simulator that estimates a GPS receiver position and clock bias with ordinary and weighted least squares. It runs Monte Carlo experiments (unequal noise, poor measurement, satellite count, geometry, wrong weights, heavy tails) and shows tables, a sky plot, histogram and RMSE charts. Also known as a GPS least squares demo.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:light dark;--bg:#f4f6f9;--card:#fff;--tx:#18202e;--mu:#5b6578;--bd:#d9dee7;--a:#2b5fd9;--b:#e0620f;--g:#2a8a45;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e121a;--card:#161b26;--tx:#e5e9f1;--mu:#95a0b6;--bd:#283042;--a:#7aa5ff;--b:#ff9d5c;--g:#62d27d}}
+:root[data-theme="dark"]{--bg:#0e121a;--card:#161b26;--tx:#e5e9f1;--mu:#95a0b6;--bd:#283042;--a:#7aa5ff;--b:#ff9d5c;--g:#62d27d}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:24px 16px 56px}
+h1{font:700 clamp(26px,5vw,40px)/1.1 Georgia,"Times New Roman",serif;margin:0 0 8px;letter-spacing:-.01em}
+h2{font:700 20px/1.25 Georgia,serif;margin:36px 0 6px}
+p{max-width:70ch;margin:0 0 10px}.mu{color:var(--mu)}.small{font-size:13px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px;margin-top:12px}
+.row{display:grid;gap:16px;grid-template-columns:1fr 1fr}@media(max-width:760px){.row{grid-template-columns:1fr}}
+.ctl{display:flex;flex-wrap:wrap;gap:14px;align-items:end;margin-top:16px}
+label{display:flex;flex-direction:column;font-size:13px;color:var(--mu);gap:4px}
+input{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:6px;padding:7px 9px;width:130px}
+button{font:600 14px system-ui;background:var(--a);color:#fff;border:0;border-radius:6px;padding:9px 18px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--b);outline-offset:2px}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 9px;text-align:right;border-bottom:1px solid var(--bd);white-space:nowrap}th:first-child,td:first-child,td.l,th.l{text-align:left}
+th{color:var(--mu);font-weight:600}tr.w td{background:color-mix(in srgb,var(--b) 8%,transparent)}
+.good{color:var(--g);font-weight:600}.bad{color:var(--b);font-weight:600}
+canvas{width:100%;display:block}
+.lg{display:flex;gap:16px;font-size:13px;color:var(--mu);margin-top:6px}.lg i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:14px}
+.stat div{border-left:3px solid var(--a);padding-left:10px}.stat b{display:block;font:700 22px Georgia,serif}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9em}
+</style></head><body><main>
+<h1>GPS position estimation: OLS vs WLS</h1>
+<p class="mu">A browser version of the project simulation. A receiver at 35°N, 30°E estimates its ECEF position and clock bias from satellite pseudoranges with unequal noise. Every number below is computed live by the same iterative linearized estimator as <code>gps_wls_project.py</code>. OLS and WLS always receive identical noisy observations.</p>
+<div class="card"><div class="ctl">
+<label>Monte Carlo trials<input id="n" type="number" min="20" max="3000" value="500"></label>
+<label>Random seed<input id="seed" type="number" value="20261201"></label>
+<label>σ₀ for elevation model (m)<input id="s0" type="number" step="0.5" min="0.5" value="2"></label>
+<button id="go">Run simulation</button><span id="st" class="small mu"></span></div>
+<div class="stat" id="kpi"></div></div>
+
+<h2>Satellite geometry and weights</h2>
+<p>Satellites sit on a 26,560 km orbital sphere along chosen azimuth/elevation lines of sight. The first six use the handout’s σ table; the elevation model is σᵢ = σ₀ / sin Eᵢ.</p>
+<div class="row"><div class="card"><canvas id="sky"></canvas>
+<div class="lg"><span><i style="background:var(--a)"></i>Well-spread</span><span><i style="background:var(--b)"></i>Clustered</span></div></div>
+<div class="card tw"><table id="sat"></table></div></div>
+
+<h2>Experiment 1: equal noise</h2>
+<div class="card" id="eq"></div>
+
+<h2>Representative run (unequal noise, six satellites)</h2>
+<div class="card tw"><table id="rep"></table></div>
+
+<h2>Monte Carlo results</h2>
+<p>Position error is the 3D distance from the true receiver, in metres. This table mirrors <code>monte_carlo_summary.csv</code>; the last column shows WLS RMSE relative to OLS.</p>
+<div class="card tw"><table id="mc"></table></div>
+
+<h2>Charts</h2>
+<div class="row"><div class="card"><b>Error distribution, unequal noise</b><canvas id="hist"></canvas></div>
+<div class="card"><b>RMSE across experiments (m)</b><canvas id="rm"></canvas></div></div>
+<div class="card"><b>Effect of satellite count and geometry (RMSE, m)</b><canvas id="ct"></canvas>
+<div class="lg"><span><i style="background:var(--a)"></i>OLS</span><span><i style="background:var(--b)"></i>WLS</span></div></div>
+
+<h2>How to read this</h2>
+<div class="card"><p>WLS weights are 1/σ², so precise satellites dominate. It is the best linear unbiased estimator only when the weights match the true noise, so expect gains in the unequal-noise, poor-measurement and elevation cases, and a smaller or reversed gain when the weights are wrong. Clustered satellites inflate errors for both methods because the columns of H become nearly dependent. Judge results from repeated trials, not one run.</p>
+<p class="small mu">This is a JavaScript port. It uses the same model, constants and estimator, but a different random-number stream than NumPy, so decimals differ slightly from the Python output while the statistics agree.</p></div>
+</main>
+<script>
+const $=id=>document.getElementById(id),d2r=Math.PI/180,RE=6378137,E2=6.69437999014e-3,ORB=26560000,LAT=35,LON=30,BETA=75000,P0=[1200,-900,700];
+const AZ=[0,70,140,210,280,330,40,190],EL=[25,40,55,30,65,45,20,75],SG=[1,2,3,5,8,10,4,6],CAZ=[8,15,22,28,35,42,18,32],CEL=[22,28,34,40,46,52,58,64];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function geo(la,lo,h){la*=d2r;lo*=d2r;const s=Math.sin(la),N=RE/Math.sqrt(1-E2*s*s);return[(N+h)*Math.cos(la)*Math.cos(lo),(N+h)*Math.cos(la)*Math.sin(lo),(N*(1-E2)+h)*s]}
+function mkSats(rx,az,el){const la=LAT*d2r,lo=LON*d2r,e=[-Math.sin(lo),Math.cos(lo),0],n=[-Math.sin(la)*Math.cos(lo),-Math.sin(la)*Math.sin(lo),Math.cos(la)],u=[Math.cos(la)*Math.cos(lo),Math.cos(la)*Math.sin(lo),Math.sin(la)];
+return az.map((a,i)=>{a*=d2r;const E=el[i]*d2r,l=[Math.cos(E)*Math.sin(a),Math.cos(E)*Math.cos(a),Math.sin(E)];let v=[0,1,2].map(k=>e[k]*l[0]+n[k]*l[1]+u[k]*l[2]);const m=Math.hypot(...v);v=v.map(x=>x/m);const p=dot(rx,v),t=-p+Math.sqrt(p*p+ORB*ORB-dot(rx,rx));return[0,1,2].map(k=>rx[k]+t*v[k])})}
+function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gauss(r){return Math.sqrt(-2*Math.log(1-r()))*Math.cos(2*Math.PI*r())}
+function solve(A,b){const n=4,M=A.map((r,i)=>[...r,b[i]]);for(let i=0;i<n;i++){let p=i;for(let r=i+1;r<n;r++)if(Math.abs(M[r][i])>Math.abs(M[p][i]))p=r;[M[i],M[p]]=[M[p],M[i]];for(let r=i+1;r<n;r++){const f=M[r][i]/M[i][i];for(let c=i;c<=n;c++)M[r][c]-=f*M[i][c]}}
+const x=[0,0,0,0];for(let i=n-1;i>=0;i--){let s=M[i][n];for(let j=i+1;j<n;j++)s-=M[i][j]*x[j];x[i]=s/M[i][i]}return x}
+function est(S,rho,w,p,b0){const t=[p[0],p[1],p[2],b0];let conv=false,it;
+for(it=1;it<=30;it++){const N=[[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]],r=[0,0,0,0];
+for(let k=0;k<S.length;k++){const d=[t[0]-S[k][0],t[1]-S[k][1],t[2]-S[k][2]],g=Math.hypot(...d),h=[d[0]/g,d[1]/g,d[2]/g,1],m=rho[k]-(g+t[3]);
+for(let i=0;i<4;i++){r[i]+=w[k]*h[i]*m;for(let j=0;j<4;j++)N[i][j]+=w[k]*h[i]*h[j]}}
+const c=solve(N,r);for(let i=0;i<4;i++)t[i]+=c[i];if(Math.hypot(...c)<1e-4){conv=true;break}}
+return{p:t.slice(0,3),it:Math.min(it,30),conv}}
+function gen(rx,S,sig,rng,model){return S.map((s,k)=>{let z;if(model==='t'){const c=gauss(rng)**2+gauss(rng)**2+gauss(rng)**2;z=gauss(rng)/Math.sqrt(c/3)/Math.sqrt(3)}else z=gauss(rng);return Math.hypot(s[0]-rx[0],s[1]-rx[1],s[2]-rx[2])+BETA+z*sig[k]})}
+const err=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+function met(a){const n=a.length,m=a.reduce((s,v)=>s+v,0)/n,q=[...a].sort((x,y)=>x-y),md=n%2?q[(n-1)/2]:(q[n/2-1]+q[n/2])/2;return{mean:m,med:md,std:Math.sqrt(a.reduce((s,v)=>s+(v-m)**2,0)/(n-1)),rmse:Math.sqrt(a.reduce((s,v)=>s+v*v,0)/n)}}
+function mc(rx,S,sT,sW,n,rng,model){const wO=S.map(()=>1),wW=sW.map(s=>1/(s*s)),eo=[],ew=[];let co=0,cw=0;
+for(let k=0;k<n;k++){const rho=gen(rx,S,sT,rng,model),o=est(S,rho,wO,[rx[0]+P0[0],rx[1]+P0[1],rx[2]+P0[2]],0),w=est(S,rho,wW,[rx[0]+P0[0],rx[1]+P0[1],rx[2]+P0[2]],0);eo.push(err(o.p,rx));ew.push(err(w.p,rx));co+=o.conv;cw+=w.conv}
+return{eo,ew,mo:met(eo),mw:met(ew),co:co/n,cw:cw/n}}
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim(),f=(x,d=3)=>x.toFixed(d);
+function cv(id,h){const c=$(id),r=devicePixelRatio||1,w=c.clientWidth;c.width=w*r;c.height=h*r;c.style.height=h+'px';const x=c.getContext('2d');x.scale(r,r);x.font='11px system-ui';return[x,w,h]}
+function nice(v){const p=10**Math.floor(Math.log10(v)),m=v/p;return(m<=1?1:m<=2?2:m<=5?5:10)*p}
+function axes(x,L,T,pw,ph,mx,yl){x.strokeStyle=css('--bd');x.fillStyle=css('--mu');x.textAlign='right';for(let i=0;i<=4;i++){const y=T+ph-ph*i/4;x.beginPath();x.moveTo(L,y);x.lineTo(L+pw,y);x.stroke();x.fillText((mx*i/4).toFixed(mx<10?1:0),L-6,y+4)}x.save();x.translate(11,T+ph/2);x.rotate(-Math.PI/2);x.textAlign='center';x.fillText(yl,0,0);x.restore()}
+function bars(id,labs,A,B){const[x,w,h]=cv(id,290),L=48,T=16,Bm=34,pw=w-L-8,ph=h-T-Bm,mx=nice(Math.max(...A,...B)),g=pw/labs.length,bw=Math.min(g*.34,34);axes(x,L,T,pw,ph,mx,'RMSE (m)');
+labs.forEach((l,i)=>{const cx=L+g*(i+.5);[[A[i],'--a',-bw],[B[i],'--b',0]].forEach(([v,c,o])=>{x.fillStyle=css(c);const bh=ph*v/mx;x.fillRect(cx+o,T+ph-bh,bw,bh);x.fillStyle=css('--tx');x.textAlign='center';x.fillText(f(v,1),cx+o+bw/2,T+ph-bh-4)});x.fillStyle=css('--mu');x.textAlign='center';x.fillText(l,cx,h-12)})}
+function hist(id,A,B){const[x,w,h]=cv(id,290),L=48,T=16,Bm=34,pw=w-L-8,ph=h-T-Bm,mxv=Math.max(...A,...B),nb=30,bw=mxv/nb,cn=a=>{const c=Array(nb).fill(0);a.forEach(v=>c[Math.min(nb-1,v/bw|0)]++);return c},ca=cn(A),cb=cn(B),my=nice(Math.max(...ca,...cb));
+axes(x,L,T,pw,ph,my,'trials');const bp=pw/nb;x.globalAlpha=.6;[[ca,'--a'],[cb,'--b']].forEach(([c,k])=>{x.fillStyle=css(k);c.forEach((v,i)=>x.fillRect(L+i*bp,T+ph-ph*v/my,bp-1,ph*v/my))});x.globalAlpha=1;
+x.fillStyle=css('--mu');x.textAlign='center';for(let i=0;i<=5;i++)x.fillText(f(mxv*i/5,1),L+pw*i/5,h-16);x.fillText('3D position error (m)',L+pw/2,h-3);
+x.fillStyle=css('--a');x.fillRect(w-110,T,10,10);x.fillStyle=css('--b');x.fillRect(w-60,T,10,10);x.fillStyle=css('--mu');x.textAlign='left';x.fillText('OLS',w-96,T+9);x.fillText('WLS',w-46,T+9)}
+function sky(){const[x,w,h]=cv('sky',320),cx=w/2,cy=h/2,R=Math.min(w,h)/2-22;x.strokeStyle=css('--bd');x.fillStyle=css('--mu');x.textAlign='center';
+[0,30,60].forEach(e=>{x.beginPath();x.arc(cx,cy,R*(90-e)/90,0,7);x.stroke();if(e)x.fillText(e+'°',cx+4,cy-R*(90-e)/90+11)});
+[['N',0],['E',90],['S',180],['W',270]].forEach(([t,a])=>{const r=a*d2r;x.fillText(t,cx+(R+12)*Math.sin(r),cy-(R+12)*Math.cos(r)+4)});
+const pt=(az,el)=>[cx+R*(90-el)/90*Math.sin(az*d2r),cy-R*(90-el)/90*Math.cos(az*d2r)];
+[[AZ,EL,'--a'],[CAZ,CEL,'--b']].forEach(([A,E,k])=>A.forEach((a,i)=>{const[px,py]=pt(a,E[i]);x.fillStyle=css(k);x.beginPath();x.arc(px,py,6,0,7);x.fill();x.fillStyle=css('--tx');x.fillText('S'+(i+1),px+(k==='--a'?14:-14),py+4)}))}
+let D=null;
+function run(){const n=Math.max(20,Math.min(3000,+$('n').value||500)),rng=mulberry(+$('seed').value||1),s0=+$('s0').value||2,rx=geo(LAT,LON,0),S8=mkSats(rx,AZ,EL),S6=S8.slice(0,6),SC=mkSats(rx,CAZ,CEL),sg6=SG.slice(0,6),W=[],R={};
+const sE=EL.map(e=>s0/Math.sin(e*d2r)),st=[rx[0]+P0[0],rx[1]+P0[1],rx[2]+P0[2]];
+// representative run
+const rr=gen(rx,S6,sg6,rng),ro=est(S6,rr,S6.map(()=>1),st,0),rw=est(S6,rr,sg6.map(s=>1/s/s),st,0);
+// equal noise
+const eq=Array(6).fill(4),er=gen(rx,S6,eq,rng),eo=est(S6,er,S6.map(()=>1),st,0),ew=est(S6,er,eq.map(s=>1/s/s),st,0),ed=err(eo.p,ew.p);
+const add=(nm,r)=>W.push([nm,r]);
+const un=mc(rx,S6,sg6,sg6,n,rng);add('Unequal noise',un);
+const ps=[...sg6];ps[5]=100;const po=mc(rx,S6,ps,ps,n,rng);add('One poor measurement',po);
+const ct={};[4,6,8].forEach(c=>{ct[c+' sats']=mc(rx,S8.slice(0,c),SG.slice(0,c),SG.slice(0,c),n,rng);add(c+' satellites',ct[c+' sats'])});
+const g8=Array(8).fill(4),gs={'Well-spread':mc(rx,S8,g8,g8,n,rng),'Clustered':mc(rx,SC,g8,g8,n,rng)};add('Geometry: well-spread',gs['Well-spread']);add('Geometry: clustered',gs['Clustered']);
+const wr=mc(rx,S6,sg6,[...sg6].reverse(),n,rng);add('Incorrect WLS weights',wr);
+const ht=mc(rx,S6,sg6,sg6,n,rng,'t');add('Heavy-tailed noise',ht);
+const el=mc(rx,S8,sE,sE,n,rng);add('Elevation-dependent noise',el);
+D={n,W,un,po,wr,ht,el,ct,gs,sE,ro,rw,rx,ed,eo,ew};draw()}
+function draw(){const{n,W,un,po,wr,ht,el,ct,gs,sE,ro,rw,rx,ed,eo,ew}=D;
+$('kpi').innerHTML=`<div><b>${f(un.mo.rmse,2)} → ${f(un.mw.rmse,2)} m</b>RMSE OLS → WLS, unequal noise</div><div><b>${f((1-un.mw.rmse/un.mo.rmse)*100,1)}%</b>RMSE reduction from weighting</div><div><b>${n}</b>paired trials per experiment</div><div><b>${f(un.mw.rmse<un.mo.rmse?(un.eo.filter((v,i)=>un.ew[i]<v).length/n*100):0,0)}%</b>of trials where WLS beat OLS</div>`;
+$('sat').innerHTML='<tr><th>Sat</th><th>Az°</th><th>El°</th><th>σ table (m)</th><th>w=1/σ²</th><th>σ elev. (m)</th><th>w elev.</th></tr>'+AZ.map((a,i)=>`<tr><td>S${i+1}</td><td>${a}</td><td>${EL[i]}</td><td>${SG[i]}</td><td>${f(1/SG[i]**2,4)}</td><td>${f(sE[i],2)}</td><td>${f(1/sE[i]**2,4)}</td></tr>`).join('');
+$('eq').innerHTML=`<p>All six satellites get σ = 4 m, so W = (1/16)·I. The weight matrix is a scalar multiple of the identity, and the scalar cancels in the normal equations.</p><p><b>|OLS − WLS| position difference: ${ed.toExponential(3)} m</b> <span class="${ed<1e-6?'good':'bad'}">${ed<1e-6?'identical to numerical precision':'check'}</span></p><p class="small mu">OLS error ${f(err(eo.p,rx))} m, WLS error ${f(err(ew.p,rx))} m on this single draw.</p>`;
+const v=(p)=>p.map((q,i)=>f(q-rx[i],3));
+$('rep').innerHTML='<tr><th>Estimator</th><th>ΔX (m)</th><th>ΔY (m)</th><th>ΔZ (m)</th><th>3D error (m)</th><th>Iterations</th><th>Converged</th></tr>'+[['OLS',ro],['WLS',rw]].map(([m,r])=>`<tr class="${m==='WLS'?'w':''}"><td>${m}</td>${v(r.p).map(t=>`<td>${t}</td>`).join('')}<td>${f(err(r.p,rx))}</td><td>${r.it}</td><td>${r.conv?'yes':'no'}</td></tr>`).join('');
+let h='<tr><th>Experiment</th><th class="l">Method</th><th>Mean</th><th>Median</th><th>Std</th><th>RMSE</th><th>Converged</th><th>WLS vs OLS</th></tr>';
+W.forEach(([nm,r])=>{const d=(r.mw.rmse/r.mo.rmse-1)*100;h+=`<tr><td rowspan="2">${nm}</td><td class="l">OLS</td><td>${f(r.mo.mean)}</td><td>${f(r.mo.med)}</td><td>${f(r.mo.std)}</td><td>${f(r.mo.rmse)}</td><td>${f(r.co*100,1)}%</td><td></td></tr><tr class="w"><td class="l">WLS</td><td>${f(r.mw.mean)}</td><td>${f(r.mw.med)}</td><td>${f(r.mw.std)}</td><td>${f(r.mw.rmse)}</td><td>${f(r.cw*100,1)}%</td><td class="${d<0?'good':'bad'}">${d>0?'+':''}${f(d,1)}%</td></tr>`});
+$('mc').innerHTML=h;sky();
+hist('hist',un.eo,un.ew);
+const k=[['Unequal',un],['Poor meas.',po],['Wrong weights',wr],['Heavy-tail',ht],['Elevation',el]];bars('rm',k.map(a=>a[0]),k.map(a=>a[1].mo.rmse),k.map(a=>a[1].mw.rmse));
+const c=Object.entries({...ct,...gs});bars('ct',c.map(a=>a[0]),c.map(a=>a[1].mo.rmse),c.map(a=>a[1].mw.rmse))}
+$('go').onclick=()=>{$('st').textContent='Running…';setTimeout(()=>{const t=performance.now();run();$('st').textContent='Done in '+Math.round(performance.now()-t)+' ms'},20)};
+addEventListener('resize',()=>D&&draw());
+$('go').click();
+</script></body></html>
