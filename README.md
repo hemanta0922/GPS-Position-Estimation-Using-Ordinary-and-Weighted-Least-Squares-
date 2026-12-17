@@ -16,10 +16,7 @@ A simulation and analysis project comparing **Ordinary Least Squares (OLS)** and
 Project/
 ├── gps_wls_project.py                                # Main Python simulation & analysis script
 ├── GPS Position Estimation_ OLS vs WLS Simulator.html # Interactive browser-based simulator
-├── GPS_WLS_Project_Report.docx                       # Full project report (Word)
 ├── GPS_WLS_Project_Report.pdf                        # Full project report (PDF)
-├── Project.pdf                                       # Project PDF document
-├── README_GPS_WLS.txt                                # Original text README
 └── gps_wls_outputs/                                  # Generated figures and CSV results
     ├── 01_satellite_geometry_ecef.png                # Satellite geometry visualization (ECEF)
     ├── 02_representative_ols_wls_estimates.png       # Representative OLS vs. WLS estimates
